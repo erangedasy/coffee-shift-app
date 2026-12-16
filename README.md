@@ -3,7 +3,7 @@
 ## שלוש דרכים להפעיל
 | דרך | למי | איפה הנתונים |
 |---|---|---|
-| **Supabase + Render** (מומלץ) | כולם, מכל מקום, בנייד ובמחשב | ב-Supabase: מקום אחד לכל המכשירים. מדריך: [supabase/README.md](supabase/README.md) |
+| **Supabase + GitHub Pages** (מומלץ, בשימוש) | כולם, מכל מקום, בנייד ובמחשב: https://erangedasy.github.io/coffee-shift-app/ | ב-Supabase: מקום אחד לכל המכשירים. מדריך: [supabase/README.md](supabase/README.md) |
 | **שרת במחשב בעסק** (`start.cmd`) | מי שמחובר לאותה רשת Wi-Fi | `schedule.json` בתיקייה הזו |
 | **בלי שרת** (פותחים את `index.html`) | מכשיר אחד | בדפדפן, או בקובץ שמחברים |
 
@@ -21,9 +21,8 @@
 | `start.cmd` | הפעלת השרת בלחיצה כפולה (Windows) |
 | `data/` | נוצרת לבד: סיסמת מנהל וקודי עובדים (מוצפנים), חיבורים פעילים, גיבוי יומי |
 | `supabase/schema.sql` | הגדרת Supabase: טבלאות, הרשאות ופונקציות |
-| `supabase/README.md` | מדריך חיבור ל-Supabase ואירוח ב-Render |
+| `supabase/README.md` | מדריך חיבור ל-Supabase ואירוח ב-GitHub Pages |
 | `docs/SPEC.md` | אפיון וארכיטקטורה |
-| `render.yaml` | אתר סטטי חינמי ב-Render (מפרסם רק את `index.html`) |
 | `package.json`, `Dockerfile` | הרצת `server.js` / אירוח עצמי שלו |
 
 ## הפעלה עם שרת במחשב (מנהל + עובדים באותה רשת)
@@ -61,11 +60,11 @@ node server.js
 - השרת מסנן בעצמו את מה שנשלח לעובד: רק שבועות שפורסמו, רק העמדות שנבחרו, בלי הערות פנימיות, טלפונים או עמדות מוסתרות. עובד לא יכול לשמור שינויים.
 
 ## פריסה לאינטרנט
-הדרך המומלצת היא Supabase לנתונים, ואתר סטטי חינמי ב-Render לאפליקציה. ההוראות המלאות נמצאות ב-[supabase/README.md](supabase/README.md).
+הנתונים נמצאים ב-Supabase, והאפליקציה ב-GitHub Pages: https://erangedasy.github.io/coffee-shift-app/ . ההוראות המלאות נמצאות ב-[supabase/README.md](supabase/README.md).
 
-**עדכון גרסה:** `git add -A`, אחריו `git commit`, ואחריו `git push`. Render מעדכן לבד, והנתונים ב-Supabase לא נוגעים.
+**עדכון גרסה:** `git add -A`, אחריו `git commit`, ואחריו `git push`. GitHub Pages מתעדכן תוך דקה-שתיים, והנתונים ב-Supabase לא משתנים.
 
-**דומיין משלכם (לא חובה):** ב-Render ← Settings ← Custom Domain, ומוסיפים רשומת DNS אצל ספק הדומיין. גם שם ה-HTTPS אוטומטי.
+**דומיין משלכם (לא חובה):** במאגר ב-GitHub: Settings ← Pages ← Custom domain, ומוסיפים רשומת DNS אצל ספק הדומיין. מסמנים Enforce HTTPS.
 
 **אירוח עצמי של `server.js` במקום Supabase** (Railway, Fly.io, שרת פרטי): יש `Dockerfile`.
 - מחברים Volume ל-`/data` ומגדירים `ADMIN_PASSWORD` (לפחות 8 תווים). הסיסמה נקבעת בהפעלה הראשונה.

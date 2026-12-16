@@ -112,4 +112,4 @@ staff { depts[], hours, notes, dayNotes, others }   מה עובדים רואים
 - **עובד:** שם + קוד. הקוד שמור כ-bcrypt. בכניסה העובד מקבל טוקן חיבור ל-30 יום, ונשמר רק ה-hash שלו.
 - **הרשאות:** הסכמה `coffee` לא נגישה מה-API. הגישה היא רק דרך פונקציות `cs_*` (security definer). הסינון לעובד נעשה ב-`coffee.for_employee` ונבדק מול `forEmployee` של `server.js`.
 - **לקוח:** בלי ספריות. `sbApi()` ב-`index.html` מתרגם את אותן קריאות `/api/*` של השרת ל-Supabase Auth ול-`/rest/v1/rpc/cs_*`. שאר האפליקציה לא השתנתה.
-- **אירוח:** `index.html` כאתר סטטי ב-Render, עם CSP שמתיר חיבור רק ל-`*.supabase.co`.
+- **אירוח:** GitHub Pages מענף `main`. ה-CSP נמצא בתוך הדף (תגית meta), ומתיר חיבור רק ל-`*.supabase.co`.

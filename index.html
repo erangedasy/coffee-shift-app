@@ -75,6 +75,10 @@ tfoot td,tfoot th{background:var(--soft)}
 .chip i{display:block;font-style:normal;font-size:12.5px;color:var(--acc)}
 .chip.bad{background:var(--badbg);border-color:var(--bad)}
 .chip.bad b::before{content:"⚠ ";color:var(--bad)}
+.chip.multi{border-inline-start-style:double;border-inline-start-width:6px}
+.chip .mp{display:block;font-size:12px;color:var(--acc);font-weight:600;line-height:1.35}
+.chip .mp span{color:inherit;font-size:inherit;white-space:nowrap}
+.chip .mp span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--d);margin-inline-end:3px}
 .chip.me{outline:2px solid var(--acc)}
 .chip[disabled]{cursor:default;color:inherit}
 .add{width:100%;border:1px dashed var(--line);background:none;border-radius:9px;color:var(--mut);min-height:30px;font-size:18px;line-height:1}
@@ -323,7 +327,7 @@ function save(keepUndo){
  const now=JSON.stringify(S);
  if(!keepUndo&&LAST&&LAST!==now){UNDO.push(LAST);if(UNDO.length>40)UNDO.shift()}
  LAST=now;$('#undo').hidden=!UNDO.length;
- if(!SRV){try{localStorage.setItem(KEY,now)}catch(e){}if(FH)writeFile();else setSync('נשמר במכשיר ✓ '+tm());return}
+ if(!SRV){try{localStorage.setItem(KEY,now)}catch(e){}if(FH)writeFile();else setSync('נשמר רק במכשיר הזה ✓ '+tm());return}
  dirty=true;setSync('שומר…');clearTimeout(save.t);save.t=setTimeout(push,400);
 }
 function undo(){if(!UNDO.length)return;S=migrate(JSON.parse(UNDO.pop()));LAST=JSON.stringify(S);save(true);render();toast('השינוי האחרון בוטל')}
@@ -405,9 +409,17 @@ function iv(a){const s=toM(a.start)??0;let e=a.toClose?toM(S.settings.closeTime)
 function hrs(a){if(!a.toClose&&!a.end)return null;const[s,e]=iv(a);return e-s}
 function conflicts(list=S.asg){
  const g={},bad=new Set(),pairs=[];
- for(const a of list){(g[a.date+'|'+pKey(a)]??=[]).push(a)}
+ for(const a of list){(g[a.date+'|'+pKey(a)+'|'+a.deptId]??=[]).push(a)}   // several positions in one day is normal; a clash is the same position twice
  for(const k in g){const L=g[k];for(let i=0;i<L.length;i++)for(let j=i+1;j<L.length;j++){const[s1,e1]=iv(L[i]),[s2,e2]=iv(L[j]);if(s1<e2&&s2<e1){bad.add(L[i].id);bad.add(L[j].id);pairs.push([L[i],L[j]])}}}
  return{bad,pairs};
+}
+// the other positions this person holds on the same day (shown on the chip)
+const others=a=>S.asg.filter(x=>x.date===a.date&&x.id!==a.id&&x.deptId!==a.deptId&&pKey(x)===pKey(a)&&vis(x)&&(!ro()||viewDepts().some(d=>d.id===x.deptId)));
+// worked minutes for one person: overlapping shifts (two positions at once) are counted once
+function personM(L){
+ const I=L.filter(a=>hrs(a)!=null).map(a=>{const o=Math.round(pd(a.date).getTime()/6e4),[x,y]=iv(a);return[o+x,o+y]}).sort((p,q)=>p[0]-q[0]);
+ let t=0,cs=null,ce=null;for(const[x,y]of I){if(ce===null||x>ce){if(ce!==null)t+=ce-cs;cs=x;ce=y}else ce=Math.max(ce,y)}
+ return ce===null?t:t+ce-cs;
 }
 function slotOf(dept,a){if(!dept.slots.length)return null;let b=dept.slots[0];for(const s of dept.slots)if(toM(s)<=toM(a.start))b=s;return b}
 const byStart=(x,y)=>(toM(x.start)??0)-(toM(y.start)??0)||nameOf(x).localeCompare(nameOf(y),'he');
@@ -461,7 +473,8 @@ function render(){renderHead();({sched:rSched,share:rShare,sum:rSum,set:rSet})[U
 function chip(a,dept,conf){
  const me=ro()&&UI.me&&a.empId===UI.me;
  const R=ro(),st=S.staff;
- return `<button class="chip${!R&&conf.has(a.id)?' bad':''}${me?' me':''}" data-a="${a.id}" style="--c:${esc(dept.color)}" ${R?'disabled':''}><b>${esc(nameOf(a))}</b>${!R||st.hours||me?`<span>${timeTxt(a)}${hrs(a)!=null?` · <em>${fH(hrs(a))} ש׳</em>`:''}</span>`:''}${a.note&&(!R||st.notes)?`<i>${esc(a.note)}</i>`:''}${!R&&a.inote?`<u>${esc(a.inote)}</u>`:''}</button>`;
+ const O=others(a);
+ return `<button class="chip${!R&&conf.has(a.id)?' bad':''}${me?' me':''}${O.length?' multi':''}" data-a="${a.id}" style="--c:${esc(dept.color)}" ${R?'disabled':''}><b>${esc(nameOf(a))}</b>${!R||st.hours||me?`<span>${timeTxt(a)}${hrs(a)!=null?` · <em>${fH(hrs(a))} ש׳</em>`:''}</span>`:''}${a.note&&(!R||st.notes)?`<i>${esc(a.note)}</i>`:''}${O.length?`<small class="mp">⇄ גם ${O.sort(byStart).map(x=>{const d=deptById(x.deptId);return `<span style="--d:${esc(d?.color||'#999')}">${esc(d?.name||'')}</span>${!R||st.hours||me?' '+timeTxt(x):''}`}).join(', ')}</small>`:''}${!R&&a.inote?`<u>${esc(a.inote)}</u>`:''}</button>`;
 }
 function dayNoteBtn(d){
  const n=S.dayNotes[d]||'',ni=S.dayNotesInt?.[d]||'';
@@ -504,7 +517,7 @@ function mineBox(){
  if(!ro())return'';
  if(!UI.me)return `<div class="mine"><h3>מצב עובד</h3><div>בחרו שם עובד למעלה כדי לראות גם את "המשמרות שלי".</div></div>`;
  const L=S.asg.filter(a=>a.empId===UI.me&&inWeek(a)).sort((a,b)=>a.date.localeCompare(b.date)||byStart(a,b));
- const tot=L.reduce((s,a)=>s+(hrs(a)||0),0);
+ const tot=personM(L);
  return `<div class="mine"><h3>המשמרות שלי השבוע · ${L.length} משמרות · כ־${fH(tot)} שעות</h3>${L.length?`<ul>${L.map(a=>`<li><b>${DAYN[pd(a.date).getDay()]} ${dm(a.date)}</b><span>${esc(deptById(a.deptId)?.name)}</span><span>${timeTxt(a)}</span>${a.note?`<span>· ${esc(a.note)}</span>`:''}</li>`).join('')}</ul>`:'<div>אין משמרות השבוע</div>'}</div>`;
 }
 function rSched(){
@@ -518,7 +531,8 @@ function rSched(){
 function quickSum(){
  if(ro())return'';
  const W=S.asg.filter(inWeek),per={};
- for(const a of W){const p=per[pKey(a)]??={name:nameOf(a),n:0,m:0};p.n++;p.m+=hrs(a)||0}
+ for(const a of W){const p=per[pKey(a)]??={name:nameOf(a),n:0,m:0,L:[]};p.n++;p.L.push(a)}
+ for(const p of Object.values(per))p.m=personM(p.L);
  const P=Object.values(per).sort((a,b)=>b.m-a.m),mx=Math.max(1,...P.map(p=>p.m));
  const D=depts().map(d=>{const L=W.filter(a=>a.deptId===d.id);return{d,n:L.length,m:L.reduce((s,a)=>s+(hrs(a)||0),0)}}),mxd=Math.max(1,...D.map(x=>x.m));
  const tot=P.reduce((s,p)=>s+p.m,0);
@@ -563,11 +577,12 @@ function pinDialog(id){
 // hours per person on one date: [{name,m,n,open,span,depts}]
 function dayHours(date){
  const per={};
- for(const a of S.asg.filter(x=>x.date===date&&vis(x))){const p=per[pKey(a)]??={name:nameOf(a),m:0,n:0,open:0,s:1e9,e:0,d:[]};const h=hrs(a),[s,e]=iv(a);p.n++;if(h==null)p.open++;else p.m+=h;p.s=Math.min(p.s,s);p.e=Math.max(p.e,e);const dn=deptById(a.deptId)?.name;if(dn&&!p.d.includes(dn))p.d.push(dn)}
+ for(const a of S.asg.filter(x=>x.date===date&&vis(x))){const p=per[pKey(a)]??={name:nameOf(a),m:0,n:0,open:0,s:1e9,e:0,d:[],L:[]};const h=hrs(a),[s,e]=iv(a);p.n++;p.L.push(a);if(h==null)p.open++;p.s=Math.min(p.s,s);p.e=Math.max(p.e,e);const dn=deptById(a.deptId)?.name;if(dn&&!p.d.includes(dn))p.d.push(dn)}
+ for(const p of Object.values(per))p.m=personM(p.L);
  return Object.values(per).sort((a,b)=>b.m-a.m||a.name.localeCompare(b.name,'he'));
 }
 const hTxt=p=>fH(p.m)+(p.open?'+?':'')+' ש׳';
-function weekHours(empId){return S.asg.filter(a=>a.empId===empId&&inWeek(a)).reduce((s,a)=>s+(hrs(a)||0),0)}
+function weekHours(empId){return personM(S.asg.filter(a=>a.empId===empId&&inWeek(a)))}
 function editAsg(a,isNew){
  const days=weekDays();
  openModal(`<h3>${isNew?'שיבוץ חדש':'עריכת שיבוץ'}</h3>
@@ -588,7 +603,7 @@ function editAsg(a,isNew){
   const act=S.emps.filter(e=>e.active||e.id===cur);
   const inD=act.filter(e=>e.deptIds.includes(dId)),oth=act.filter(e=>!e.deptIds.includes(dId));
   $('#eEmp').innerHTML=`<option value="">— בחרו —</option>${inD.length?`<optgroup label="בעמדה זו">${inD.map(opt).join('')}</optgroup>`:''}<optgroup label="אחרים">${oth.map(opt).join('')}</optgroup><option value="__free" ${cur==='__free'?'selected':''}>שם חופשי…</option>`;
-  const dept=deptById(dId),q=[...new Set([...dept.slots,dept.defaultStart,'07:00','08:00','09:00','10:00','12:00'].filter(Boolean))].sort();
+  const dept=deptById(dId),q=[...new Set([...dept.slots,S.settings.openTime,'07:00','08:00','09:00','10:00','12:00'].filter(Boolean))].sort();
   $('#eQuick').innerHTML=q.map(t=>`<button type="button" data-t="${t}" class="${t===$('#eStart').value?'on':''}">${t}</button>`).join('');
   syncFree();check();
  };
@@ -598,9 +613,9 @@ function editAsg(a,isNew){
   $('#eEnd').disabled=$('#eClose').checked;
   const b=read();const dur=hrs(b)!=null&&b.start?`<div class="hint">משך המשמרת: ${fH(hrs(b))} ש׳</div>`:'';if(!b.empId&&!b.freeName){$('#eWarn').innerHTML=dur;return}
   const others=S.asg.filter(x=>x.id!==a.id&&x.date===b.date&&pKey(x)===pKey(b)),[s,e]=iv(b);
-  const hit=others.filter(x=>{const[s2,e2]=iv(x);return s<e2&&s2<e});
-  const dayTot=others.reduce((t,x)=>t+(hrs(x)||0),0)+(hrs(b)||0);
-  $('#eWarn').innerHTML=dur.replace('</div>',others.length?` · סה״כ ל${esc(nameOf(b))} ביום: ${fH(dayTot)} ש׳</div>`:'</div>')+(hit.length?`<div class="warn">⚠ ${esc(nameOf(b))} כבר משובץ/ת באותו זמן: ${hit.map(x=>`${esc(deptById(x.deptId)?.name)} ${timeTxt(x)}`).join(', ')}</div>`:(others.length?`<div class="hint">משובץ/ת גם: ${others.map(x=>`${esc(deptById(x.deptId)?.name)} ${timeTxt(x)}`).join(', ')}</div>`:''));
+  const hit=others.filter(x=>{const[s2,e2]=iv(x);return x.deptId===b.deptId&&s<e2&&s2<e});
+  const dayTot=personM([...others,b]);
+  $('#eWarn').innerHTML=dur.replace('</div>',others.length?` · סה״כ ל${esc(nameOf(b))} ביום: ${fH(dayTot)} ש׳</div>`:'</div>')+(hit.length?`<div class="warn">⚠ ${esc(nameOf(b))} כבר משובץ/ת באותו זמן: ${hit.map(x=>`${esc(deptById(x.deptId)?.name)} ${timeTxt(x)}`).join(', ')}</div>`:(others.length?`<div class="hint">⇄ משובץ/ת גם ב: ${others.map(x=>`${esc(deptById(x.deptId)?.name)} ${timeTxt(x)}`).join(', ')}</div>`:''));
  };
  $('#eDept').onchange=fillEmp;
  $('#eEmp').onchange=()=>{syncFree();check()};
@@ -797,7 +812,8 @@ async function sharePDF(){
 /* ---------- summary ---------- */
 function rSum(){
  const days=weekDays(),W=S.asg.filter(inWeek),conf=conflicts(W),st=S.settings;
- const per={};for(const a of W){const k=pKey(a);const p=per[k]??={name:nameOf(a),n:0,m:0,unk:0,days:new Set(),dep:{}};p.n++;const h=hrs(a);if(h==null)p.unk++;else p.m+=h;p.days.add(a.date);p.dep[a.deptId]=(p.dep[a.deptId]||0)+1}
+ const per={};for(const a of W){const k=pKey(a);const p=per[k]??={name:nameOf(a),n:0,m:0,unk:0,days:new Set(),dep:{}};p.n++;(p.L??=[]).push(a);if(hrs(a)==null)p.unk++;p.days.add(a.date);p.dep[a.deptId]=(p.dep[a.deptId]||0)+1}
+ for(const p of Object.values(per))p.m=personM(p.L);
  const P=Object.values(per).sort((a,b)=>b.m-a.m),maxM=Math.max(1,...P.map(p=>p.m));
  const tot=P.reduce((s,p)=>s+p.m,0);
  const idle=S.emps.filter(e=>e.active&&!per[e.id]);
@@ -1009,7 +1025,7 @@ $('#main').addEventListener('change',e=>{mainInput(e);if(e.target.dataset.dk==='
 $('#main').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
  if(ds.a){const a=S.asg.find(x=>x.id===ds.a);if(a&&!ro())editAsg({...a},false)}
- else if(ds.add){const[d,dep,slot]=ds.add.split('|');const dept=deptById(dep);editAsg({id:uid(),date:d,deptId:dep,empId:null,freeName:'',start:slot||dept.defaultStart||'08:00',end:dept.defaultEnd||'',toClose:false,note:''},true)}
+ else if(ds.add){const[d,dep,slot]=ds.add.split('|');const dept=deptById(dep);editAsg({id:uid(),date:d,deptId:dep,empId:null,freeName:'',start:slot||S.settings.openTime||'07:00',end:S.settings.closeTime||'',toClose:false,note:''},true)}
  else if(ds.dn)editDayNote(ds.dn);
  else if(ds.day){UI.day=+ds.day;rSched()}
  else if(ds.step){UI.day=(UI.day+ +ds.step+6)%6;rSched()}

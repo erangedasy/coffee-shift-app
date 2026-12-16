@@ -1,0 +1,8 @@
+node_modules/
+# login, sessions and daily backups created by the server
+data/
+# the schedule itself: staff names, phones and notes – kept out of git (move it with export/import)
+schedule.json
+*.tmp
+.claude/
+.env

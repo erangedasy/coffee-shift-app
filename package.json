@@ -1,0 +1,13 @@
+{
+  "name": "cafe-schedule",
+  "version": "0.3.0",
+  "private": true,
+  "description": "סידור עבודה שבועי לעגלת קפה – שרת קטן ללא תלויות",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

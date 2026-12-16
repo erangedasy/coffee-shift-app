@@ -1,0 +1,23 @@
+# Render Blueprint – New → Blueprint → pick this repo. HTTPS is automatic on *.onrender.com.
+services:
+  - type: web
+    name: cafe-schedule
+    runtime: node
+    plan: starter            # a persistent disk needs a paid instance; on the free plan data is lost on every restart
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/ping
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DATA_DIR
+        value: /var/data
+      - key: ADMIN_PASSWORD   # you type it in Render's dashboard; it is never stored in the repo
+        sync: false
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1

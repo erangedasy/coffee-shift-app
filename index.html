@@ -472,9 +472,9 @@ const nameOf=a=>a.empId?(empById(a.empId)?.name||'?'):(a.freeName||'?');
 const pKey=a=>a.empId||('free:'+(a.freeName||'').trim());
 const weekDays=()=>[0,1,2,3,4,5].map(i=>ymd(addD(pd(UI.week),i)));
 const inWeek=a=>weekDays().includes(a.date);
-const timeTxt=a=>`${a.start||'?'}-${a.toClose?'סגירה':(a.end||'?')}`;
+const timeTxt=a=>a._tt||`${a.start||'?'}-${a.toClose?'סגירה':(a.end||'?')}`;
 function iv(a){const s=toM(a.start)??0;let e=a.toClose?toM(S.settings.closeTime):(a.end?toM(a.end):s+480);if(e<=s)e+=1440;return[s,e]}
-function hrs(a){if(!a.toClose&&!a.end)return null;const[s,e]=iv(a);return e-s}
+function hrs(a){if('_m' in a)return a._m;if(!a.toClose&&!a.end)return null;const[s,e]=iv(a);return e-s}
 function conflicts(list=S.asg){
  const g={},bad=new Set(),pairs=[];
  for(const a of list){(g[a.date+'|'+pKey(a)+'|'+a.deptId]??=[]).push(a)}   // several positions in one day is normal; a clash is the same position twice
@@ -489,6 +489,26 @@ function personM(L){
  let t=0,cs=null,ce=null;for(const[x,y]of I){if(ce===null||x>ce){if(ce!==null)t+=ce-cs;cs=x;ce=y}else ce=Math.max(ce,y)}
  return ce===null?t:t+ce-cs;
 }
+/* When positions are not shown (staff view or shared schedule without the positions column),
+   a person with several shifts on one day appears once: in the row of their first shift, with the merged hours. */
+function mergedTime(G){
+ const R=[];
+ for(const x of G.map(a=>{const[s,e]=iv(a);return{s,e,a}}).sort((p,q)=>p.s-q.s)){const r=R[R.length-1];if(r&&x.s<=r.e){if(x.e>r.e){r.e=x.e;r.ea=x.a}}else R.push({s:x.s,e:x.e,sa:x.a,ea:x.a})}
+ return R.map(r=>`${r.sa.start||'?'}-${r.ea.toClose?'סגירה':(r.ea.end||'?')}`).join(', ');
+}
+function mergeGroup(G){
+ G=[...G].sort((x,y)=>byStart(x,y)||((deptById(x.deptId)?.order??0)-(deptById(y.deptId)?.order??0)));
+ if(G.length<2)return G[0];
+ return{...G[0],_tt:mergedTime(G),_m:G.some(a=>hrs(a)!=null)?personM(G):null,note:[...new Set(G.map(a=>a.note).filter(Boolean))].join(' · ')};
+}
+// for one date and a set of positions: which entries to drop, and the merged entry that replaces each person's first shift
+function mergeMap(date,ds){
+ const g={},byId=new Map(),skip=new Set();
+ for(const a of ds.flatMap(dept=>cellAsg(date,dept,null)))(g[pKey(a)]??=[]).push(a);
+ for(const k in g){if(g[k].length<2)continue;const m=mergeGroup(g[k]);byId.set(m.id,m);g[k].forEach(a=>{if(a.id!==m.id)skip.add(a.id)})}
+ return{byId,skip};
+}
+const dd=(L,M)=>M?L.filter(a=>!M.skip.has(a.id)).map(a=>M.byId.get(a.id)||a):L;
 function slotOf(dept,a){if(!dept.slots.length)return null;let b=dept.slots[0];for(const s of dept.slots)if(toM(s)<=toM(a.start))b=s;return b}
 const byStart=(x,y)=>(toM(x.start)??0)-(toM(y.start)??0)||nameOf(x).localeCompare(nameOf(y),'he');
 const cellAsg=(date,dept,slot,all)=>S.asg.filter(a=>a.date===date&&a.deptId===dept.id&&(slot==null||slotOf(dept,a)===slot)&&(all||vis(a))).sort(byStart);
@@ -554,13 +574,13 @@ function dayNoteBtn(d){
 function addBtn(d,dept,slot,big){return ro()?'':`<button class="add" data-add="${d}|${dept.id}|${slot||''}" aria-label="הוספת עובד ל${esc(dept.name)}">+${big?' הוסף':''}</button>`}
 function weekTable(){
  const days=weekDays(),conf=conflicts().bad;
- const nc=noCol();
+ const nc=noCol(),MM=nc?Object.fromEntries(days.map(d=>[d,mergeMap(d,viewDepts())])):{};
  let h=`<div class="scroll"><table class="grid"><thead><tr>${nc?'':'<th class="rh">עמדה</th>'}${days.map(d=>{const n=S.asg.filter(a=>a.date===d).length;return `<th><div class="dh"><span class="${d===TODAY?'today':''}">${DAYN[pd(d).getDay()]} <small>${dm(d)}</small></span><span class="cnt">${n}</span></div>${dayNoteBtn(d)}</th>`}).join('')}</tr></thead><tbody>`;
  for(const dept of viewDepts()){
   const rows=dept.slots.length?dept.slots:[null];
   rows.forEach((slot,i)=>{
    h+=`<tr class="${i?'cont':''}">${nc?'':`<th class="rh" style="--c:${esc(dept.color)}">${esc(dept.name)}${slot?`<small>${slot}</small>`:''}</th>`}`;
-   h+=days.map(d=>`<td>${cellAsg(d,dept,slot).map(a=>chip(a,dept,conf)).join('')}${addBtn(d,dept,slot)}</td>`).join('')+'</tr>';
+   h+=days.map(d=>`<td>${dd(cellAsg(d,dept,slot),MM[d]).map(a=>chip(a,dept,conf)).join('')}${addBtn(d,dept,slot)}</td>`).join('')+'</tr>';
   });
  }
  if(!ro())h+=`</tbody><tfoot><tr><th class="rh">שעות לעובד</th>${days.map(d=>{const L=dayHours(d);return `<td>${L.length?`<div class="dh-list">${L.map(p=>`<div><b>${esc(p.name)}</b><span>${hTxt(p)}</span></div>`).join('')}</div>`:''}</td>`}).join('')}</tr></tfoot>`;
@@ -573,7 +593,7 @@ function dayView(){
  h+=`<div class="dayhd"><button class="ib" data-step="-1" aria-label="יום קודם">›</button><h2>יום ${DAYN[pd(d).getDay()]} ${dm(d)}</h2><button class="ib" data-step="1" aria-label="יום הבא">‹</button></div>`;
  h+=dayNoteBtn(d)?`<div style="margin-bottom:10px">${dayNoteBtn(d)}</div>`:'';
  if(noCol()){
-  const L=viewDepts().flatMap(dept=>cellAsg(d,dept,null).map(a=>[a,dept])).sort((x,y)=>byStart(x[0],y[0]));
+  const M=mergeMap(d,viewDepts()),L=viewDepts().flatMap(dept=>dd(cellAsg(d,dept,null),M).map(a=>[a,dept])).sort((x,y)=>byStart(x[0],y[0]));
   return h+`<div class="cards"><section class="card"><h3>משמרות היום<small>${L.length}</small></h3>${L.length?L.map(([a,dept])=>chip(a,dept,conf.bad)).join(''):'<div class="empty-st">אין שיבוץ</div>'}</section></div>`;
  }
  h+='<div class="cards">'+viewDepts().map(dept=>{
@@ -591,8 +611,9 @@ function dayView(){
 function mineBox(){
  if(!ro())return'';
  if(!UI.me)return `<div class="mine"><h3>מצב עובד</h3><div>בחרו שם עובד למעלה כדי לראות גם את "המשמרות שלי".</div></div>`;
- const L=S.asg.filter(a=>a.empId===UI.me&&inWeek(a)).sort((a,b)=>a.date.localeCompare(b.date)||byStart(a,b));
+ let L=S.asg.filter(a=>a.empId===UI.me&&inWeek(a)).sort((a,b)=>a.date.localeCompare(b.date)||byStart(a,b));
  const tot=personM(L);
+ if(noCol())L=[...new Set(L.map(a=>a.date))].map(d=>mergeGroup(L.filter(a=>a.date===d)));
  return `<div class="mine"><h3>המשמרות שלי השבוע · ${L.length} משמרות · כ־${fH(tot)} שעות</h3>${L.length?`<ul>${L.map(a=>`<li><b>${DAYN[pd(a.date).getDay()]} ${dm(a.date)}</b>${noCol()?'':`<span>${esc(deptById(a.deptId)?.name)}</span>`}<span>${timeTxt(a)}</span>${a.note?`<span>· ${esc(a.note)}</span>`:''}</li>`).join('')}</ul>`:'<div>אין משמרות השבוע</div>'}</div>`;
 }
 function rSched(){
@@ -725,8 +746,9 @@ function shareText(){
  for(const d of days){
   t+=`\n*יום ${DAYN[pd(d).getDay()]} ${dm(d)}*\n`;
   if(sh.dayNotes&&S.dayNotes[d])t+=`_${S.dayNotes[d]}_\n`;
+  const M=shCol()?null:mergeMap(d,shDepts());
   for(const dept of shDepts()){
-   const L=cellAsg(d,dept,null);if(!L.length)continue;
+   const L=dd(cellAsg(d,dept,null),M);if(!L.length)continue;
    t+=(shCol()?`▪️ ${dept.name}: `:'▪️ ')+L.map(a=>nameOf(a)+(sh.hours?` ${timeTxt(a)}`:'')+(sh.notes&&a.note?` (${a.note})`:'')).join(', ')+'\n';
   }
  }
@@ -734,10 +756,10 @@ function shareText(){
 }
 function shareTable(){
  const sh=S.share,days=shDays();
- const col=shCol();
+ const col=shCol(),MM=col?{}:Object.fromEntries(days.map(d=>[d,mergeMap(d,shDepts())]));
  let h=`<table class="grid"><thead><tr>${col?'<th class="rh">עמדה</th>':''}${days.map(d=>`<th><div class="dh"><span>${DAYN[pd(d).getDay()]} <small>${dm(d)}</small></span></div>${sh.dayNotes&&S.dayNotes[d]?`<div class="dn">${esc(S.dayNotes[d])}</div>`:''}</th>`).join('')}</tr></thead><tbody>`;
  for(const dept of shDepts()){
-  h+=`<tr>${col?`<th class="rh" style="--c:${esc(dept.color)}">${esc(dept.name)}</th>`:''}${days.map(d=>`<td>${cellAsg(d,dept,null).map(a=>`<div class="chip" style="--c:${esc(dept.color)}"><b>${esc(nameOf(a))}</b>${sh.hours?`<span>${timeTxt(a)}</span>`:''}${sh.notes&&a.note?`<i>${esc(a.note)}</i>`:''}</div>`).join('')}</td>`).join('')}</tr>`;
+  h+=`<tr>${col?`<th class="rh" style="--c:${esc(dept.color)}">${esc(dept.name)}</th>`:''}${days.map(d=>`<td>${dd(cellAsg(d,dept,null),MM[d]).map(a=>`<div class="chip" style="--c:${esc(dept.color)}"><b>${esc(nameOf(a))}</b>${sh.hours?`<span>${timeTxt(a)}</span>`:''}${sh.notes&&a.note?`<i>${esc(a.note)}</i>`:''}</div>`).join('')}</td>`).join('')}</tr>`;
  }
  return h+'</tbody></table>';
 }
@@ -784,7 +806,7 @@ function rShare(){
  $('#shImg').onclick=shareImage;$('#shPdf').onclick=sharePDF;
  $('#shCsv').onclick=()=>{
   const col=shCol(),rows=[['תאריך','יום',...(col?['עמדה']:[]),'עובד','כניסה','יציאה','שעות','הערה']];
-  for(const d of shDays())for(const dept of shDepts())for(const a of cellAsg(d,dept,null)){const h=hrs(a);rows.push([d,DAYN[pd(d).getDay()],...(col?[dept.name]:[]),nameOf(a),a.start,a.toClose?'סגירה':a.end,h==null?'':fH(h),S.share.notes?a.note:''])}
+  for(const d of shDays()){const M=col?null:mergeMap(d,shDepts());for(const dept of shDepts())for(const a of dd(cellAsg(d,dept,null),M)){const h=hrs(a),tt=timeTxt(a);rows.push([d,DAYN[pd(d).getDay()],...(col?[dept.name]:[]),nameOf(a),a._tt?tt.split('-')[0]:a.start,a._tt?tt.slice(tt.lastIndexOf('-')+1):(a.toClose?'סגירה':a.end),h==null?'':fH(h),S.share.notes?a.note:''])}}
   const csv='﻿'+rows.map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(',')).join('\n');
   download(`schedule-${UI.week}.csv`,new Blob([csv],{type:'text/csv'}));
   openModal(`<h3>CSV</h3><p class="hint">אם ההורדה לא התחילה – העתיקו והדביקו לאקסל/גוגל שיטס.</p><textarea class="in" rows="8" readonly>${esc(csv.slice(1))}</textarea><div class="acts"><button class="btn pri" id="cC">העתק</button><button class="btn" id="cX">סגור</button></div>`);
@@ -801,7 +823,8 @@ async function sheetCanvases(paged){
  const sh=S.share,days=shDays(),ds=shDepts();if(!days.length)return[];
  const F='Rubik, Arial, sans-serif',W=1400,P=40,LW=shCol()?150:0,CW=(W-2*P-LW)/days.length,PAGE_H=Math.round(W*595/842);
  const LH={n:21,h:19,note:18,gap:9},logo=await logoImg(),m=document.createElement('canvas').getContext('2d');
- const cell=(d,dept)=>cellAsg(d,dept,null).flatMap(a=>{m.font='700 15px '+F;const L=wrap(m,nameOf(a),CW-22).map(t=>({t,k:'n'}));if(sh.hours)L.push({t:timeTxt(a),k:'h'});if(sh.notes&&a.note){m.font='13px '+F;L.push(...wrap(m,a.note,CW-22).map(t=>({t,k:'note'})))}L.push({t:'',k:'gap'});return L});
+ const MM=shCol()?{}:Object.fromEntries(days.map(d=>[d,mergeMap(d,ds)]));
+ const cell=(d,dept)=>dd(cellAsg(d,dept,null),MM[d]).flatMap(a=>{m.font='700 15px '+F;const L=wrap(m,nameOf(a),CW-22).map(t=>({t,k:'n'}));if(sh.hours)L.push({t:timeTxt(a),k:'h'});if(sh.notes&&a.note){m.font='13px '+F;L.push(...wrap(m,a.note,CW-22).map(t=>({t,k:'note'})))}L.push({t:'',k:'gap'});return L});
  m.font='13px '+F;
  const noteL=days.map(d=>sh.dayNotes&&S.dayNotes[d]?wrap(m,S.dayNotes[d],CW-22):[]);
  const HEAD=logo?156:126,DAYH=52,NOTEH=noteL.some(l=>l.length)?Math.max(...noteL.map(l=>l.length))*18+16:0,FOOT=46;

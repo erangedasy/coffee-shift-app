@@ -312,10 +312,76 @@ function migrate(s){
 }
 function loadUI(){try{Object.assign(UI,JSON.parse(localStorage.getItem(UIKEY))||{});UI.week=ymd(wStart(pd(UI.week)))}catch(e){}UI.preview=false}
 function loadLocal(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.v===1)S=migrate(s)}catch(e){}if(!S)S=seed();LAST=JSON.stringify(S)}
-function saveUI(){try{localStorage.setItem(UIKEY,JSON.stringify({tab:UI.tab,role:UI.role,me:UI.me,mode:UI.mode,lastLogin:UI.lastLogin}))}catch(e){}}
+function saveUI(){try{localStorage.setItem(UIKEY,JSON.stringify({tab:UI.tab,role:UI.role,me:UI.me,mode:UI.mode,lastLogin:UI.lastLogin,mgrEmail:UI.mgrEmail}))}catch(e){}}
 const tm=()=>new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
 function setSync(t){$('#sync').textContent=t}
+/* ---------- Supabase (optional) ----------
+   Fill in both values to keep all data and logins in your Supabase project (see supabase/README.md).
+   The anon key is the public key from Settings → API; it is meant to be in the page. Leave empty to use server.js or this device only. */
+const SB_URL='', SB_KEY='';
+const SB=!!(SB_URL&&SB_KEY);
+const sbStore={
+ get m(){try{return JSON.parse(localStorage.getItem('cs-sb-mgr'))}catch(e){return null}},
+ set m(v){v?localStorage.setItem('cs-sb-mgr',JSON.stringify(v)):localStorage.removeItem('cs-sb-mgr')},
+ get e(){return localStorage.getItem('cs-sb-emp')},
+ set e(v){v?localStorage.setItem('cs-sb-emp',v):localStorage.removeItem('cs-sb-emp')}};
+const sbErr=(msg,status,data)=>Object.assign(new Error(msg),{status,data});
+async function sbFetch(path,body,jwt,method='POST'){
+ let r;try{r=await fetch(SB_URL.replace(/\/$/,'')+path,{method,headers:{apikey:SB_KEY,'Content-Type':'application/json',...(jwt?{Authorization:'Bearer '+jwt}:{})},body:body===undefined?undefined:JSON.stringify(body)})}
+ catch(e){throw sbErr('אין חיבור לשרת',0)}
+ let j=null;try{j=await r.json()}catch(e){}
+ if(!r.ok)throw sbErr(j?.msg||j?.message||j?.error_description||j?.error||('שגיאה '+r.status),r.status===401||r.status===403?401:r.status,j);
+ return j;
+}
+const sbChk=j=>{if(j&&j.error)throw sbErr(j.error,j.status||400,j);return j};
+const rpc=(fn,args={},jwt)=>sbFetch('/rest/v1/rpc/'+fn,args,jwt);
+async function sbSignIn(grant,body){const t=await sbFetch('/auth/v1/token?grant_type='+grant,body);sbStore.m={a:t.access_token,r:t.refresh_token,exp:Date.now()+t.expires_in*1000,email:t.user?.email||sbStore.m?.email};}
+// the manager's access token, refreshed when it is about to expire; null when not logged in as manager
+async function mgrJwt(){
+ const m=sbStore.m;if(!m)return null;
+ if(Date.now()>m.exp-60000){try{await sbSignIn('refresh_token',{refresh_token:m.r})}catch(e){if(e.status&&e.status<500){sbStore.m=null;return null}throw e}}
+ return sbStore.m.a;
+}
+// Same requests the app sends to server.js, answered by the Supabase functions in supabase/schema.sql
+async function sbApi(p,o={}){
+ const m=o.method||'GET',b=o.body||{};
+ if(p==='/api/session'){
+  const info=await rpc('cs_info');let user=null;
+  const jwt=await mgrJwt().catch(()=>null);
+  if(jwt){try{await rpc('cs_mgr_rev',{},jwt);user={role:'mgr'}}catch(e){if(e.status===401)sbStore.m=null;else throw e}}
+  else if(sbStore.e){user=await rpc('cs_emp_whoami',{token:sbStore.e});if(!user)sbStore.e=null}
+  return{...(info||{}),employees:info?.employees||[],user,setupNeeded:false,canSetup:false,sb:true};
+ }
+ if(p==='/api/login'){
+  if(b.role==='mgr'){
+   sbStore.e=null;
+   try{await sbSignIn('password',{email:b.email,password:b.password})}catch(e){throw sbErr(e.status===400||e.status===401?'אימייל או סיסמה שגויים':e.message,401)}
+   try{await rpc('cs_mgr_rev',{},await mgrJwt())}catch(e){sbStore.m=null;throw sbErr('המשתמש הזה עוד לא הוגדר כמנהל (ראו supabase/README.md)',403)}
+   return{user:{role:'mgr'}};
+  }
+  const r=sbChk(await rpc('cs_emp_login',{emp:b.empId,pin:b.pin}));sbStore.m=null;sbStore.e=r.token;return{user:r.user};
+ }
+ if(p==='/api/logout'){
+  const jwt=await mgrJwt().catch(()=>null);if(jwt)await sbFetch('/auth/v1/logout',{},jwt).catch(()=>{});
+  if(sbStore.e)await rpc('cs_emp_logout',{token:sbStore.e}).catch(()=>{});
+  sbStore.m=null;sbStore.e=null;return{};
+ }
+ const jwt=await mgrJwt();
+ if(!jwt&&!sbStore.e)throw sbErr('נדרשת התחברות',401);
+ if(p==='/api/rev')return jwt?{rev:await rpc('cs_mgr_rev',{},jwt)}:sbChk(await rpc('cs_emp_rev',{token:sbStore.e}));
+ if(p==='/api/state'&&m==='GET')return jwt?await rpc('cs_mgr_state',{},jwt):sbChk(await rpc('cs_emp_state',{token:sbStore.e}));
+ if(!jwt)throw sbErr('למנהל בלבד',403);
+ if(p==='/api/state'){const r=await rpc('cs_save',{base_rev:b.rev,new_data:b.data},jwt);if(r?.conflict)throw sbErr('conflict',409,r);return sbChk(r)}
+ if(p==='/api/pin')return sbChk(await rpc('cs_set_pin',{emp:b.empId,pin:b.pin||''},jwt));
+ if(p==='/api/password'){
+  if(String(b.password||'').length<6)throw sbErr('סיסמה של 6 תווים לפחות',400);
+  try{await sbFetch('/auth/v1/token?grant_type=password',{email:sbStore.m.email,password:b.old||''})}catch(e){throw sbErr('הסיסמה הנוכחית שגויה',401)}
+  await sbFetch('/auth/v1/user',{password:b.password},jwt,'PUT');return{};
+ }
+ throw sbErr('not found',404);
+}
 async function api(p,o={}){
+ if(SB)return sbApi(p,o);
  const r=await fetch(p,{method:o.method||'GET',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:o.body?JSON.stringify(o.body):undefined});
  let j=null;try{j=await r.json()}catch(e){}
  if(!r.ok||!j){const e=new Error(j?.error||('שגיאה '+r.status));e.status=r.status;e.data=j;throw e}
@@ -376,21 +442,21 @@ function showLogin(s){
  const draw=()=>{
   L.innerHTML=`<form class="lbox" id="lf">${logo}<h2>${esc(s.businessName||'סידור עבודה')}</h2><p class="hint" style="margin:0">כניסה לסידור העבודה</p>
   <div class="seg"><button type="button" data-r="emp" class="${role==='emp'?'on':''}">עובד/ת</button><button type="button" data-r="mgr" class="${role==='mgr'?'on':''}">מנהל</button></div>
-  ${role==='mgr'?'<label>סיסמה<input type="password" id="lp" autocomplete="current-password" required></label>':
+  ${role==='mgr'?(s.sb?`<label>אימייל<input type="email" id="lm" autocomplete="username" dir="ltr" required value="${esc(UI.mgrEmail||'')}"></label>`:'')+'<label>סיסמה<input type="password" id="lp" autocomplete="current-password" required></label>':
    s.employees.length?`<label>שם<select id="lu" required><option value="">בחרו שם</option>${s.employees.map(e=>`<option value="${esc(e.id)}" ${e.id===UI.me?'selected':''}>${esc(e.name)}</option>`).join('')}</select></label>
    <label>קוד אישי<input type="password" id="lp" inputmode="numeric" autocomplete="current-password" required></label>`:'<p class="hint">עדיין לא הוגדרו קודי כניסה לעובדים. המנהל מגדיר אותם בהגדרות ← עובדים.</p>'}
   <div class="err" id="le"></div><button class="btn pri" style="width:100%">כניסה</button></form>`;
   L.querySelector('.seg').onclick=e=>{const r=e.target.dataset.r;if(r){role=r;draw()}};
   $('#lf').onsubmit=async e=>{e.preventDefault();
-   const b=role==='mgr'?{role,password:$('#lp').value}:{role,empId:$('#lu')?.value,pin:$('#lp')?.value};
+   const b=role==='mgr'?{role,password:$('#lp').value,email:$('#lm')?.value.trim()}:{role,empId:$('#lu')?.value,pin:$('#lp')?.value};
    if(role==='emp'&&!b.empId)return;
-   try{const r=await api('/api/login',{method:'POST',body:b});UI.lastLogin=role;await startSession(r.user)}catch(err){$('#le').textContent=err.message}};
+   try{const r=await api('/api/login',{method:'POST',body:b});UI.lastLogin=role;if(b.email)UI.mgrEmail=b.email;await startSession(r.user)}catch(err){$('#le').textContent=err.message}};
  };
  draw();
 }
 async function boot(){
  loadUI();
- try{SRV=(await api('/api/ping')).app==='cafe-schedule'}catch(e){SRV=false}
+ if(SB)SRV=true;else try{SRV=(await api('/api/ping')).app==='cafe-schedule'}catch(e){SRV=false}
  if(!SRV){loadLocal();render();return}
  try{const s=await api('/api/session');if(s.user)await startSession(s.user);else showLogin(s)}
  catch(e){$('#main').innerHTML=`<div class="warn">אין חיבור לשרת: ${esc(e.message)}</div>`}
@@ -1045,7 +1111,7 @@ $('#main').addEventListener('click',e=>{
  else if(b.id==='fLink')linkFile();
  else if(b.id==='fOpen')openFile();
  else if(ds.pin)pinDialog(ds.pin);
- else if(b.id==='pwSave')api('/api/password',{method:'POST',body:{old:$('#pwOld').value,password:$('#pwNew').value}}).then(()=>{toast('הסיסמה עודכנה. מכשירים אחרים של המנהל נותקו');$('#pwOld').value=$('#pwNew').value=''}).catch(e=>toast(e.message));
+ else if(b.id==='pwSave')api('/api/password',{method:'POST',body:{old:$('#pwOld').value,password:$('#pwNew').value}}).then(()=>{toast(SB?'הסיסמה עודכנה':'הסיסמה עודכנה. מכשירים אחרים של המנהל נותקו');$('#pwOld').value=$('#pwNew').value=''}).catch(e=>toast(e.message));
  else if(b.id==='prevStaff'){UI.preview=true;UI.tab='sched';if(!UI.me)UI.me=S.emps.find(e=>e.active)?.id||null;render();scrollTo(0,0)}
  else if(b.id==='endPrev'){UI.preview=false;render()}
  else if(b.id==='rst')ask('לאפס את כל הנתונים לנתוני הדוגמה?',()=>{S=seed();save();render();toast('אופס')},'אפס');

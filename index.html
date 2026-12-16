@@ -318,7 +318,7 @@ function setSync(t){$('#sync').textContent=t}
 /* ---------- Supabase (optional) ----------
    Fill in both values to keep all data and logins in your Supabase project (see supabase/README.md).
    The anon key is the public key from Settings → API; it is meant to be in the page. Leave empty to use server.js or this device only. */
-const SB_URL='', SB_KEY='';
+const SB_URL='https://keucqmhmaacqgvnfhhex.supabase.co', SB_KEY='sb_publishable_a48nrmONHXRrTg8x90MQdw_br7Jo2eY';
 const SB=!!(SB_URL&&SB_KEY);
 const sbStore={
  get m(){try{return JSON.parse(localStorage.getItem('cs-sb-mgr'))}catch(e){return null}},

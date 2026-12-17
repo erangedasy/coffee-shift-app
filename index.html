@@ -136,7 +136,7 @@ label>input:not([type=checkbox]):not([type=color]),label>select,label>textarea,.
 .f2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cb{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px;min-height:40px;margin:0}
 .cb input{width:20px;height:20px;accent-color:var(--acc)}
-.cb.pubcol{min-height:32px;font-size:13.5px;gap:5px;color:var(--mut)}
+.cb.ecol{color:var(--acc);font-weight:600}
 .cbs{display:flex;flex-wrap:wrap;gap:4px 14px}
 .qs{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px}
 .qs button{border:1px solid var(--line);background:var(--soft);border-radius:99px;padding:4px 12px;min-height:36px;font-size:14px}
@@ -304,7 +304,7 @@ function seed(){
  const dayNotesInt={}; dayNotesInt[ymd(addD(ws,5))]='תקציב שעות: לא לעבור 95 שעות ביום';
  return migrate({v:1,settings:{businessName:'פדושקה',tagline:'קפה בחיוך',logo:'',openTime:'07:00',closeTime:'16:00',busy:10},depts:D,emps:E,asg,dayNotes,dayNotesInt,pub:{[ymd(ws)]:new Date().toISOString()},
   share:{depts:D.map(d=>d.id),days:[0,1,2,3,4,5],dayNotes:true,notes:true,hours:true},
-  staff:{depts:D.filter(d=>d.id!=='train').map(d=>d.id),dayNotes:true,notes:true,hours:true,others:true,deptCol:false}});
+  staff:{depts:D.filter(d=>d.id!=='train').map(d=>d.id),dayNotes:true,notes:true,hours:true,others:true,hideDept:[]}});
 }
 /* ---------- storage: local browser · linked file · server ---------- */
 let SRV=false,ME=null,REV=0,PINS=new Set(),dirty=false,busy=false,FH=null,UNDO=[],LAST=null;
@@ -539,8 +539,8 @@ const ro=()=>UI.role==='emp'||UI.preview;
 // what the current viewer sees: staff get only the departments/notes the manager chose
 const viewDepts=()=>ro()?depts().filter(d=>S.staff.depts.includes(d.id)):depts();
 const vis=a=>!ro()||S.staff.others||a.empId===UI.me;
-// staff view without the positions column (the manager's choice; default: hidden)
-const noCol=()=>ro()&&!S.staff.deptCol;
+// staff view without the positions column: set per employee (Settings → Employees); default: positions shown
+const noCol=()=>ro()&&!!UI.me&&(S.staff.hideDept||[]).includes(UI.me);
 
 /* ---------- header / week ---------- */
 function renderHead(){
@@ -561,7 +561,7 @@ function renderHead(){
  $$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===UI.tab));
  $('#wkBar').hidden=UI.tab==='set';
  const t=$('#wkTools');
- t.innerHTML=UI.tab==='sched'?`<span class="row"><span class="seg"><button data-mode="day" class="${UI.mode==='day'?'on':''}">יום</button><button data-mode="week" class="${UI.mode==='week'?'on':''}">שבוע</button></span>${ro()?'':`<button class="btn sm pri" id="qShare">שיתוף מהיר</button><button class="btn sm ${S.pub?.[UI.week]?'pubon':''}" id="pubBtn">${S.pub?.[UI.week]?'מפורסם לעובדים ✓':'פרסם לעובדים'}</button><label class="cb pubcol" title="האם העובדים רואים באפליקציה את עמודת העמדות"><input type="checkbox" data-vo="deptCol" ${S.staff.deptCol?'checked':''}>עם עמודת עמדות</label><button class="btn sm" id="copyPrev">העתק שבוע קודם</button><button class="btn sm dang" id="clearWk">נקה</button>`}</span>`:'';
+ t.innerHTML=UI.tab==='sched'?`<span class="row"><span class="seg"><button data-mode="day" class="${UI.mode==='day'?'on':''}">יום</button><button data-mode="week" class="${UI.mode==='week'?'on':''}">שבוע</button></span>${ro()?'':`<button class="btn sm pri" id="qShare">שיתוף מהיר</button><button class="btn sm ${S.pub?.[UI.week]?'pubon':''}" id="pubBtn">${S.pub?.[UI.week]?'מפורסם לעובדים ✓':'פרסם לעובדים'}</button><button class="btn sm" id="copyPrev">העתק שבוע קודם</button><button class="btn sm dang" id="clearWk">נקה</button>`}</span>`:'';
 }
 function render(){renderHead();({sched:rSched,share:rShare,sum:rSum,set:rSet})[UI.tab]();saveUI()}
 
@@ -795,7 +795,6 @@ function rShare(){
   <p class="hint">מה עובדים רואים כשהם נכנסים לאפליקציה, בעיקר בנייד. הערות פנימיות, עמדות מוסתרות, טלפונים וסיכומים לא מוצגים להם אף פעם, ושבוע מופיע רק אחרי שפורסם.</p>
   <label>עמדות שמוצגות לעובדים</label><div class="cbs" style="margin:-6px 0 12px">${depts().map(d=>`<label class="cb"><input type="checkbox" data-vd="${d.id}" ${S.staff.depts.includes(d.id)?'checked':''}>${esc(d.name)}</label>`).join('')}</div>
   <label>תוכן</label><div class="cbs" style="margin:-6px 0 12px">
-   <label class="cb"><input type="checkbox" data-vo="deptCol" ${S.staff.deptCol?'checked':''}>עמודת עמדות</label>
    <label class="cb"><input type="checkbox" data-vo="hours" ${S.staff.hours?'checked':''}>שעות של אחרים</label>
    <label class="cb"><input type="checkbox" data-vo="dayNotes" ${S.staff.dayNotes?'checked':''}>הערות יום</label>
    <label class="cb"><input type="checkbox" data-vo="notes" ${S.staff.notes?'checked':''}>הערות שיבוץ</label>
@@ -969,6 +968,8 @@ function rSet(){
  const st=S.settings;
  $('#main').innerHTML=`
  <section class="panel"><h2>מיתוג</h2>
+  <div class="f2"><label>כותרת (שם העסק)<input data-st="businessName" value="${esc(st.businessName)}" placeholder="למשל: פדושקה"></label><label>שורת משנה<input data-st="tagline" value="${esc(st.tagline||'')}" placeholder="למשל: קפה בחיוך"></label></div>
+  <p class="hint" style="margin-top:-4px">הכותרת מופיעה בראש המסך, במסך הכניסה, בשם הלשונית ובקובצי השיתוף.</p>
   <div class="row" style="align-items:flex-start;gap:16px">
    <div class="logoprev">${st.logo?`<img src="${esc(st.logo)}" alt="לוגו">`:'אין לוגו'}</div>
    <div style="flex:1;min-width:220px">
@@ -979,7 +980,7 @@ function rSet(){
   </div>
  </section>
  <section class="panel"><h2>כללי</h2>
-  <div class="f2"><label>שם העסק<input data-st="businessName" value="${esc(st.businessName)}"></label><label>שורת משנה<input data-st="tagline" value="${esc(st.tagline||'')}" placeholder="למשל: קפה בחיוך"></label><label>"יום עמוס" מ־ (אנשים)<input type="number" min="1" data-st="busy" value="${st.busy}"></label>
+  <div class="f2"><label>"יום עמוס" מ־ (אנשים)<input type="number" min="1" data-st="busy" value="${st.busy}"></label>
   <label>שעת פתיחה<input type="time" data-st="openTime" value="${esc(st.openTime)}"></label><label>שעת סגירה<input type="time" data-st="closeTime" value="${esc(st.closeTime)}"></label></div>
  </section>
  <section class="panel"><h2>עמדות / מחלקות</h2>
@@ -999,6 +1000,7 @@ function rSet(){
    <input class="in" data-ek="phone" data-id="${e.id}" value="${esc(e.phone)}" placeholder="טלפון" inputmode="tel" aria-label="טלפון">
    <span class="row">${SRV?`<button class="btn sm ${PINS.has(e.id)?'pubon':''}" data-pin="${e.id}">${PINS.has(e.id)?'קוד כניסה ✓':'הגדר קוד'}</button>`:''}<button class="btn sm" data-act="${e.id}">${e.active?'השבת':'הפעל'}</button><button class="btn sm dang" data-dele="${e.id}">מחק</button></span>
    <div class="cbs">${depts(true).map(d=>`<label class="cb"><input type="checkbox" data-ed="${d.id}" data-id="${e.id}" ${e.deptIds.includes(d.id)?'checked':''}>${esc(d.name)}</label>`).join('')}</div>
+   <div class="cbs"><label class="cb ecol"><input type="checkbox" data-sdc="${e.id}" ${(S.staff.hideDept||[]).includes(e.id)?'':'checked'}>רואה באפליקציה את עמודת העמדות</label></div>
   </div>`).join('')}
   <div class="acts"><button class="btn" id="addEmp">+ עובד חדש</button></div>
  </section>
@@ -1036,6 +1038,7 @@ function mainInput(e){
  if(t.dataset.dk){const d=deptById(id),k=t.dataset.dk;if(k==='slots')d.slots=t.value.split(/[,\s]+/).map(s=>s.trim()).filter(s=>/^\d{1,2}:\d{2}$/.test(s)).map(s=>s.padStart(5,'0')).sort();else if(k==='minPerDay')d.minPerDay=Math.max(0,+t.value||0);else d[k]=t.value;save();return}
  if(t.dataset.ek){empById(id)[t.dataset.ek]=t.value;save();return}
  if(t.dataset.ed){const e=empById(id);e.deptIds=t.checked?[...new Set([...e.deptIds,t.dataset.ed])]:e.deptIds.filter(x=>x!==t.dataset.ed);save();return}
+ if(t.dataset.sdc){const L=new Set(S.staff.hideDept||[]);if(t.checked)L.delete(t.dataset.sdc);else L.add(t.dataset.sdc);S.staff.hideDept=[...L];save();return}
  if(t.dataset.sd||t.dataset.sy||t.dataset.so){const sh=S.share;
   if(t.dataset.sd)sh.depts=t.checked?[...sh.depts,t.dataset.sd]:sh.depts.filter(x=>x!==t.dataset.sd);
   if(t.dataset.sy){const k=+t.dataset.sy;sh.days=t.checked?[...sh.days,k].sort():sh.days.filter(x=>x!==k)}
@@ -1126,7 +1129,6 @@ async function openFile(){
 }
 
 /* ---------- events ---------- */
-$('#wkTools').addEventListener('change',e=>{const t=e.target;if(t.dataset.vo){S.staff[t.dataset.vo]=t.checked;save();render()}});
 $('#main').addEventListener('change',e=>{mainInput(e);if(e.target.dataset.dk==='slots'&&UI.tab==='set')rSet()});
 $('#main').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;const ds=b.dataset;
